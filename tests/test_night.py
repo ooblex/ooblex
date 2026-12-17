@@ -2,12 +2,23 @@
 
 import os
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
 
 @unittest.skipUnless(os.getenv("OOBLEX_TEST_GL") == "1", "optional OpenGL test")
 class NightTest(unittest.TestCase):
+    def test_reuse_on_new_worker(self):
+        from ooblex.night import Night
+
+        night = Night()
+        frame = np.full((90, 160, 3), 100, np.uint8)
+        for _ in range(2):
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                enhanced = worker.submit(night, frame).result()
+            self.assertAlmostEqual(enhanced.mean(), 184, delta=1)
+
     def test_denoise_motion_and_resize(self):
         from ooblex.night import Night
 

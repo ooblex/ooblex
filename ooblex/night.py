@@ -2,6 +2,7 @@
 
 import logging
 import sys
+from threading import local
 
 import moderngl
 import numpy as np
@@ -49,7 +50,9 @@ void main() {
 """
 
 
-class Night:
+class Night(local):
+    """Keep the OpenGL context and frame history local to each processing thread."""
+
     def __init__(self):
         self.ctx = None
         self.size = None

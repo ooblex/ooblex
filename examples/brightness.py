@@ -35,8 +35,9 @@ async def watch(stream_id, password):
 if __name__ == "__main__":
     password = os.getenv("OOBLEX_PASSWORD")
     if len(sys.argv) == 3:
-        VideoProcessor(sys.argv[1], sys.argv[2], brightness, data_only=True,
-                       password=password).run()
+        VideoProcessor(
+            sys.argv[1], sys.argv[2], brightness, data_only=True, password=password
+        ).run()
     elif len(sys.argv) == 2:
         try:
             asyncio.run(watch(sys.argv[1], password))

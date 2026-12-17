@@ -15,8 +15,11 @@ def main():
     parser.add_argument("--effect", choices=["mirror", "night"], default="mirror")
     parser.add_argument("--host", default=DEFAULT_HOST, help="signaling WebSocket URL")
     parser.add_argument("--lan", action="store_true", help="disable hosted STUN and TURN")
-    parser.add_argument("--password", default=os.getenv("OOBLEX_PASSWORD"),
-                        help="shared stream password (default: OOBLEX_PASSWORD)")
+    parser.add_argument(
+        "--password",
+        default=os.getenv("OOBLEX_PASSWORD"),
+        help="shared stream password (default: OOBLEX_PASSWORD)",
+    )
     args = parser.parse_args()
     logging.basicConfig(format="%(message)s")
     logging.getLogger("ooblex").setLevel(logging.INFO)
@@ -36,7 +39,10 @@ def main():
         processor = VideoProcessor(
             args.view if args.view is not None else secrets.token_hex(8),
             args.push if args.push is not None else secrets.token_hex(8),
-            process, password=args.password, host=args.host, lan=args.lan,
+            process,
+            password=args.password,
+            host=args.host,
+            lan=args.lan,
         )
     except ValueError as exc:
         parser.error(str(exc))
@@ -44,6 +50,9 @@ def main():
         suffix = "&password" if args.password else ""
         print(f"Camera  https://vdo.ninja/?push={processor.source}&noaudio{suffix}")
         print(f"Viewer  https://vdo.ninja/?view={processor.output}{suffix}", flush=True)
+    else:
+        print(f"Camera stream ID  {processor.source}")
+        print(f"Viewer stream ID  {processor.output}", flush=True)
     try:
         processor.run()
     except (OSError, VDONinjaError) as exc:

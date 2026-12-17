@@ -24,3 +24,6 @@ ooblex = "ooblex.__main__:main"
 
 [tool.setuptools]
 packages = ["ooblex"]
+
+[tool.ruff]
+line-length = 100

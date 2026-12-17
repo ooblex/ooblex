@@ -2,51 +2,101 @@
 
 import asyncio
 import logging
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import Future
 from dataclasses import dataclass
+from queue import SimpleQueue
+from threading import Thread
 from time import monotonic_ns
-from typing import Callable
 
 import numpy as np
 from aiortc import VideoStreamTrack
-from aiortc.mediastreams import MediaStreamError, VIDEO_TIME_BASE
+from aiortc.mediastreams import VIDEO_TIME_BASE, MediaStreamError
 from av import VideoFrame
 from vdoninja import DEFAULT_HOST, StreamNotYetAvailable, VDONinja, sanitize_stream_id
 
 log = logging.getLogger("ooblex")
 
 
+class _FrameWorker:
+    """Keep model and GL state on one thread without blocking interpreter exit."""
+
+    def __init__(self, transform):
+        self.transform = transform
+        self.jobs = SimpleQueue()
+        # ThreadPoolExecutor joins even stalled callbacks at interpreter exit.
+        self.thread = Thread(target=self._run, name="ooblex", daemon=True)
+
+    async def process(self, frame):
+        if self.thread.ident is None:
+            self.thread.start()
+        # serve() awaits each result before submitting another frame.
+        result = Future()
+        self.jobs.put((frame, result))
+        return await asyncio.wrap_future(result)
+
+    def _run(self):
+        for frame, result in iter(self.jobs.get, None):
+            if result.set_running_or_notify_cancel():
+                try:
+                    result.set_result(self.transform(frame))
+                except StopIteration as exc:
+                    # asyncio futures cannot carry StopIteration.
+                    error = RuntimeError("processor raised StopIteration")
+                    result.set_exception(error.with_traceback(exc.__traceback__))
+                except BaseException as exc:  # noqa: BLE001 - propagate to the awaiting task
+                    result.set_exception(exc)
+            del frame, result
+
+    def stop(self):
+        self.jobs.put(None)
+
+
 class _Output(VideoStreamTrack):
     """The SDK attaches this same track to every viewer's RTP sender."""
 
-    def __init__(self):
+    def __init__(self, wake):
         super().__init__()
-        self.ready = asyncio.Event()
+        self.wake = wake
+        self.waiters = set()
         self.start = monotonic_ns()
 
     def publish(self, pixels):
-        self.pixels = pixels
         # Keep a continuous clock even if the camera reconnects with new timestamps.
-        self.pts = (monotonic_ns() - self.start) * 90000 // 1_000_000_000
-        self.ready.set()
-        self.ready = asyncio.Event()
+        pts = (monotonic_ns() - self.start) * 90000 // 1_000_000_000
+        for waiter in self.waiters:
+            if not waiter.done():
+                waiter.set_result((pixels, pts))
+        self.waiters.clear()
 
     async def recv(self):
-        await self.ready.wait()
+        if self.readyState != "live":
+            raise MediaStreamError
+        waiter = asyncio.get_running_loop().create_future()
+        self.waiters.add(waiter)
+        self.wake.set()
+        try:
+            pixels, pts = await waiter
+        finally:
+            self.waiters.discard(waiter)
         # Each encoder owns its frame. Slow viewers skip ahead independently.
-        frame = VideoFrame.from_ndarray(self.pixels, format="bgr24")
-        frame.pts, frame.time_base = self.pts, VIDEO_TIME_BASE
+        frame = VideoFrame.from_ndarray(pixels, format="bgr24")
+        frame.pts, frame.time_base = pts, VIDEO_TIME_BASE
         return frame
 
     def stop(self, *, shutdown=False):
         # Closing one aiortc sender must not end the track for the other viewers.
         if shutdown:
             super().stop()
+            for waiter in self.waiters:
+                if not waiter.done():
+                    waiter.set_exception(MediaStreamError())
+            self.waiters.clear()
 
 
 @dataclass
 class VideoProcessor:
-    """Call process on the latest BGR frame while the output has a peer."""
+    """Process the latest BGR frame when a viewer can receive the result."""
 
     source: str
     output: str
@@ -86,6 +136,11 @@ class VideoProcessor:
             or not result.size
         ):
             raise TypeError("Return a uint8 BGR image (height, width, 3) or None")
+        # H.264 with 4:2:0 chroma needs even dimensions. Preserve the whole crop.
+        height, width = result.shape[:2]
+        if height % 2 or width % 2:
+            padded = np.pad(result, ((0, height % 2), (0, width % 2), (0, 0)), mode="edge")
+            return np.ascontiguousarray(padded)
         # Detach from any scratch buffer the callback reuses on its next call.
         return result.copy(order="C")
 
@@ -93,11 +148,22 @@ class VideoProcessor:
         options = {"turn": False, "stun_servers": []} if self.lan else {}
         reader = VDONinja(self.host, password=self.password, view_retry_interval=10, **options)
         writer = VDONinja(self.host, password=self.password, **options)
-        output = _Output()
         ready = asyncio.Event()
+        output = _Output(ready)
+        worker = _FrameWorker(self._transform)
         latest = None
         active = None
         failure = None
+
+        def has_viewer():
+            # A signaling peer can still be negotiating or have video disabled.
+            if not self.data_only and not output.waiters:
+                return False
+            for peer in writer.peers():
+                conn = writer.connection(peer, "publisher")
+                if conn and (conn.control_open if self.data_only else conn.allow_video):
+                    return True
+            return False
 
         async def receive(event):
             nonlocal active, latest
@@ -127,6 +193,8 @@ class VideoProcessor:
                 log.warning("%s", event.message)
 
         reader.on("track", receive)
+        if self.data_only:
+            writer.on("dataChannelOpen", lambda event: ready.set())
         for sdk in (reader, writer):
             sdk.on("alert", signaling_event)
             sdk.on("reconnectFailed", signaling_event)
@@ -145,24 +213,25 @@ class VideoProcessor:
             except StreamNotYetAvailable:
                 log.info("Still waiting for the camera")
 
-            # One worker keeps model state and the GPU context on the same thread.
-            loop = asyncio.get_running_loop()
-            with ThreadPoolExecutor(max_workers=1) as worker:
-                while True:
-                    await ready.wait()
-                    ready.clear()
-                    if failure:
-                        raise failure
-                    track, frame = latest
-                    if track is not active or not writer.peers():
-                        continue
-                    result = await loop.run_in_executor(worker, self._transform, frame)
-                    if result is None or track is not active:
-                        continue
-                    if self.data_only:
-                        writer.send_data(result)
-                    else:
-                        output.publish(result)
+            while True:
+                await ready.wait()
+                ready.clear()
+                if failure:
+                    raise failure
+                if latest is None or not has_viewer():
+                    continue
+                track, frame = latest
+                latest = None
+                if track is not active:
+                    continue
+                result = await worker.process(frame)
+                if result is None or track is not active:
+                    continue
+                if self.data_only:
+                    writer.send_data(result)
+                else:
+                    output.publish(result)
         finally:
-            await asyncio.gather(reader.disconnect(), writer.disconnect())
+            worker.stop()
             output.stop(shutdown=True)
+            await asyncio.gather(reader.disconnect(), writer.disconnect())

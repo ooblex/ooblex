@@ -42,9 +42,10 @@ VideoProcessor(source="camera1", output="negative", process=process).run()
 [Run this example](examples/negative.py) with `python examples/negative.py INPUT_ID OUTPUT_ID`. Replace the subtraction with your own code. Load expensive models once. Pass a custom password to the Python API with `password=...`. Inside an async program, use `await processor.serve()`.
 
 - Your function receives a NumPy array of BGR pixels, shape `(height, width, 3)`, type `uint8`. This matches OpenCV and Raspberry Ninja's framebuffer examples.
-- Return a BGR image or `None` to drop a frame. Ooblex never substitutes the original on a dropped frame or a processing error.
-- Processing starts when a viewer connects. One worker thread runs your function once per selected frame, shared by all viewers. While it is busy, each incoming frame replaces the previous waiting frame.
-- For detections or measurements, use `data_only=True` and return a small JSON-compatible dictionary. The output sends SDK `dataReceived` events over WebRTC without encoding video. See [brightness.py](examples/brightness.py).
+- Return a BGR image or `None` to drop a frame. For H.264 compatibility, Ooblex rounds odd image dimensions up to the next even number by repeating the last row or column. It never substitutes the original on a dropped frame or a processing error.
+- Video processing starts when a viewer requests frames. One worker thread runs your function once per selected frame, shared by all viewers. While it is busy, each incoming frame replaces the previous waiting frame.
+- For detections or measurements, use `data_only=True` and return a small JSON-compatible dictionary. Processing starts when a viewer's data channel opens. Viewers receive SDK `dataReceived` events without encoding video. See [brightness.py](examples/brightness.py).
+- Cancelling `serve()` disconnects the streams immediately. A callback already running may finish in the background, and Ooblex discards its result. The worker is a daemon thread, so it can stop mid-callback when Python exits. Keep essential cleanup in your application's shutdown code.
 
 ## Try low-light enhancement
 
