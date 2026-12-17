@@ -1,0 +1,9 @@
+--- a/vdoninja-sdk.js
++++ b/vdoninja-sdk.js
+@@ -4635,5 +4635,5 @@
+                 }
+                 if (!this._isCurrentConnection(connection) || connection._finalized) return;
+-                if (connection.dataChannel?.readyState === 'open') connection.dataChannel.send(JSON.stringify(msg));
++                if (connection.dataChannel?.readyState === 'open') connection.dataChannel.send(JSON.stringify({ ...msg, streamID: this.state.streamID }));
+                 else this._sendMessageWS({ ...msg, UUID: connection.uuid });
+             });

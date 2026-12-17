@@ -3,7 +3,12 @@ https://github.com/ooblex/ooblex
 Apache License 2.0 for Ooblex code. Third-party assets retain their own terms.
 
 VDO.Ninja SDK 1.6.2, Steve Seguin, MPL 2.0
-Unmodified browser distribution in vendor/vdoninja-sdk.min.js.
+Ooblex adds the publisher stream ID to the data-channel offer that adds media.
+The public VDO.Ninja viewer requires this ID. Only the bundled copy is patched.
+Source patch https://ooblex.com/vendor/sdk-offer.patch
+Reproduce vendor/vdoninja-sdk.min.js from the linked source checkout by running
+git apply /path/to/ooblex/docs/vendor/sdk-offer.patch
+npx terser@5.43.1 vdoninja-sdk.js -o vdoninja-sdk.min.js --compress --mangle --comments "/VDO.Ninja SDK v/"
 Source https://github.com/steveseguin/ninjasdk/tree/c0f326583b96de8278f8ce0d60f2898af7945cd8
 License vendor/MPL-2.0.txt
 

@@ -64,7 +64,19 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
                 };""".replace("LOCAL_HOST", self.host),
             )
 
-        await self.page.context.route("**/vdoninja-sdk.min.js", local_sdk)
+        await self.page.context.route("**/vdoninja-sdk.min.js*", local_sdk)
+        # VDO.Ninja requires the stream ID on media offers even after initial signaling.
+        # The generic SDK monitor also accepts offers without it, so check the envelope.
+        await self.page.add_init_script("""{
+          const send = RTCDataChannel.prototype.send;
+          RTCDataChannel.prototype.send = function(payload) {
+            if (typeof payload === 'string' && payload.startsWith('{')) {
+              const packet = JSON.parse(payload);
+              if (packet.description) window.mediaOfferID = packet.streamID;
+            }
+            return send.call(this, payload);
+          };
+        }""")
         await self.page.goto(self.url)
 
     async def asyncTearDown(self):
@@ -86,6 +98,12 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
         await monitor.click("#connect button")
         await monitor.wait_for_function("document.querySelector('#face').textContent==='Detected'")
         await monitor.wait_for_function("document.querySelector('video').videoWidth>0")
+        self.assertTrue(
+            await page.evaluate("""() => {
+            const link = document.querySelector('#viewer').value;
+            return window.mediaOfferID === new URL(link).searchParams.get('view');
+        }""")
+        )
         await monitor.click("#stop")
         await page.bring_to_front()
         await page.click("#endShare")
