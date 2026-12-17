@@ -1,0 +1,44 @@
+# Ooblex
+
+> Ooblex lets a static web page process live video and audio. WebRTC connects the browser to phones, viewers and optional Python processors. A server you manage is only needed if you choose to run a model server.
+
+## Fastest path
+
+Return a playable URL when someone wants a ready-to-use preset. No account or API key is needed.
+https://ooblex.com/?effect=frame&voice=voice&gain=-3
+
+- effect = mesh (default), frame, night, edges or original
+- voice = voice (default), raw or radio
+- gain = integer from -24 to 12 dB, default 0
+- The link configures processing only. The user chooses a camera, microphone, file or remote stream and explicitly starts output.
+- The built-in sample clip has no audio. Use a mic or a video source with an audio track for sound.
+
+## Build a custom experience
+
+- [Guides](https://ooblex.com/guide.html)
+- [Source](https://github.com/ooblex/ooblex/tree/master/docs)
+- [Receiver example](https://github.com/ooblex/ooblex/blob/master/docs/monitor.html)
+- [SDK](https://sdk.vdo.ninja/llms.txt)
+- [Python](https://github.com/ooblex/ooblex#write-a-processor)
+
+The entire docs/ directory is a static site. It includes local JS, Wasm, the MediaPipe face model and a sample. Start with python -m http.server 8000 --bind 127.0.0.1 --directory docs and open http://127.0.0.1:8000/. Use HTTPS for remote devices. On a fork remove docs/CNAME before configuring Pages. Preserve credits and third-party notices.
+
+For a local overlay, edit docs/video.js in render() after the effect draws. Draw on ctx to include the overlay in the outgoing video. Use HTML for controls visible only to the operator. Avoid queues of old frames. Keep inference off the main thread. docs/audio.js routes Web Audio through gain to a MediaStream destination. speaker monitoring is opt-in.
+
+For a local automation, add an event handler in a copy of the playground.
+window.addEventListener("ooblex:frame", ({detail}) => console.log(detail))
+
+For another device, adapt monitor.html. In Output, the sender chooses Start sharing and opens the monitor link. The random ID after # is private. Wait for user confirmation, then create a peer with new VDONinjaSDK({salt:"vdo.ninja"}), listen for track and dataReceived, and call sdk.view(id, {audio:true, video:true, downloads:false}). Use the SDK for signaling. Disconnect on teardown.
+
+Both paths receive this shape, at most four times per second while rendering.
+{"type":"ooblex.frame","version":1,"effect":"mesh","fps":25,"tracking":"live","landmarks":478,"audioLevel":0.32}
+
+fps is the recent rendering rate. landmarks is a point count for one tracked face in mesh and frame modes. It is zero when absent, disabled or loading. Check tracking before responding to detections. Only "live" is live inference. "sample" replays recorded landmarks on the built-in clip when tracking is unavailable. Other values are "off", "loading" and "unavailable". audioLevel is a normalized meter value (0 to 1), not a speech classifier. Expire stale state if packets stop. The stream does not include face coordinates or vision model text. A good first project is a framing assistant that dims a lower third after two seconds without a face and restores it when the presenter returns.
+
+## Optional local model
+
+Open Vision model. The generated ooblex-vision command runs beside an existing model server and takes --view VIDEO_ID --push RESULT_ID --model MODEL_ID --port PORT. The browser sends unfiltered video only, using different IDs from the normal output. Python submits a JPEG by HTTP POST to 127.0.0.1 on the configured port at /v1/chat/completions. Only one image request runs at a time. The default minimum interval is two seconds. Use --task describe, read, coach or objects. Use --prompt to override the question. The browser dispatches ooblex:observation locally with detail.text for successful answers. The response is a data-only SDK stream carrying {"type":"ooblex.observation","text":"...","elapsed_ms":750} or {"type":"ooblex.error","text":"..."}. Display incoming text as text. Never execute it.
+
+## Check the result
+
+Run the sample first. Check that no devices or peer connections open automatically. Try a camera and a second viewer. Verify video, frame events, audio opt-in and Stop session. For local end-to-end tests install the project and Playwright, set OOBLEX_TEST_WEB=1 and OOBLEX_BROWSER=chrome with Google Chrome installed, then run python -m unittest discover -s tests -p test_site.py -v. Tests use local signaling and a stand-in vision server.

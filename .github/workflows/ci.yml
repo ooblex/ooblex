@@ -25,7 +25,7 @@ jobs:
           python -m pip check
           ooblex --help
       - name: Run local WebRTC tests
-        run: python -I -m unittest discover -s tests -p test_video.py -v
+        run: python -I -m unittest discover -s tests -p "test_vi*.py" -v
       - name: Test night effect with software OpenGL
         if: matrix.python == '3.13'
         env:
@@ -36,3 +36,11 @@ jobs:
           sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri
           python -m pip install '.[gpu]'
           python -I -m unittest discover -s tests -p test_night.py -v
+      - name: Test the playground with local WebRTC peers
+        if: matrix.python == '3.13'
+        env:
+          OOBLEX_TEST_WEB: "1"
+          OOBLEX_BROWSER: chrome
+        run: |
+          python -m pip install playwright
+          python -I -m unittest discover -s tests -p test_site.py -v

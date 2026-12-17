@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Guides — Ooblex</title>
+    <meta
+      name="description"
+      content="Connect a camera to OBS, run a local vision model, write a Python processor, or build a real-time app with the VDO.Ninja SDK."
+    />
+    <link rel="icon" href="assets/mark.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="guide">
+    <header>
+      <nav class="wrap">
+        <a class="brand" href="./"
+          ><img src="assets/mark.svg" alt="" /><img src="assets/logo.png" alt="Ooblex"
+        /></a>
+        <div class="navlinks">
+          <a href="./">Playground</a><a href="./#build">Build</a
+          ><a class="current" href="guide.html">Docs</a>
+        </div>
+        <a class="github" href="https://github.com/ooblex/ooblex"
+          ><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#github" /></svg>GitHub</a
+        >
+      </nav>
+    </header>
+    <main class="wrap manual">
+      <aside>
+        <div class="kicker">Guides</div>
+        <a href="#start">First stream</a>
+        <a href="#processing">Video &amp; audio</a>
+        <a href="#model">Local vision server</a>
+        <a href="#python">Python processors</a>
+        <a href="#presets">Preset URLs</a>
+        <a href="#agents">Build with an agent</a>
+        <a href="#privacy">Privacy &amp; troubleshooting</a>
+        <a href="#credits">Credits</a>
+      </aside>
+      <article>
+        <section id="start">
+          <div class="kicker">Ooblex / Quick start</div>
+          <h1>From camera to OBS<span>.</span></h1>
+          <p>
+            Use a phone as a roaming camera. Let a laptop keep the subject in frame, then bring the result
+            into a broadcast. The laptop runs the processing in a browser tab.
+          </p>
+          <ol>
+            <li>
+              Open the <a href="./?effect=frame">auto-framing playground</a> on your laptop. Try the sample
+              first. Switch between <strong>Original</strong> and <strong>Auto frame</strong> to see the
+              crop.
+            </li>
+            <li>
+              Choose <strong>Connect phone</strong>. Scan the QR code with your phone, grant the permissions
+              you want and start the camera on VDO.Ninja. Keep the camera page open. For a webcam, use
+              <strong>Use camera</strong> instead.
+            </li>
+            <li>
+              Want sound? Open <strong>Audio</strong> and select <strong>Use source audio</strong> for phone
+              audio or <strong>Use mic</strong> for a local mic. Check the meter. Use headphones for
+              monitoring.
+            </li>
+            <li>
+              Choose <strong>Output → Start sharing</strong>. Copy the viewer URL to an OBS Browser Source
+              with a 1280 × 720 canvas. Or open the video and data monitor in a second window and press
+              <strong>Connect</strong>.
+            </li>
+            <li>
+              Keep the processing tab visible. <strong>Stop session</strong> closes this tab's live
+              connections and returns to the sample. End sharing on the phone separately.
+            </li>
+          </ol>
+          <p>
+            Already sending video from
+            <a href="https://github.com/steveseguin/raspberry_ninja">Raspberry Ninja</a> or VDO.Ninja? Open
+            <strong>Video source</strong> and enter its stream ID. The playground uses standard VDO.Ninja
+            signaling and its default password. Use the Python client for custom passwords or signaling.
+          </p>
+        </section>
+        <section id="processing">
+          <h2>What runs in this tab<span>.</span></h2>
+          <p>
+            <strong>Face mesh</strong> draws the landmarks of one face. <strong>Auto frame</strong> uses
+            those same points to follow the face and smoothly widen the crop when tracking is lost. The
+            MediaPipe model runs in a worker with a single frame in flight. It estimates geometry and does
+            not identify people.
+          </p>
+          <p>
+            <strong>Low light</strong> lifts shadows, <strong>Edges</strong> highlights contrast, and
+            <strong>Original</strong> shows the input fitted to a 16:9 canvas. These three modes do not need
+            the model. The Python night effect adds GPU denoising.
+          </p>
+          <p>
+            If real-time tracking cannot start, <strong>Recorded mesh</strong> replays landmarks computed on
+            the bundled clip. This fallback never applies to live or uploaded sources.
+          </p>
+          <p>
+            The preview shows rendered frames per second and the most recent local model or filter execution
+            time. Neither measures network latency. A model may update less often than the picture.
+          </p>
+          <p>
+            <strong>Voice clarity</strong> uses a 95 Hz high-pass filter and a compressor.
+            <strong>Radio</strong> uses a narrower band around 1550 Hz. <strong>Original</strong> skips both
+            filters. These are Web Audio effects. The gain and level meter work in all three modes. The
+            browser may also apply microphone noise suppression.
+          </p>
+          <p>
+            The bundled clip is silent. Use a video with audio, a phone or a microphone to test sound. Start
+            audio before publishing. Changing the audio source ends output sharing. Changing the video
+            source also disconnects the vision peer.
+          </p>
+        </section>
+        <section id="model">
+          <h2>Give your GPU a live view<span>.</span></h2>
+          <p>
+            For a bench camera, try asking a vision model what tool is on the mat. The browser sends an
+            unfiltered, silent video stream over WebRTC. A Python process on your inference machine samples
+            the newest frame and asks a local model for a short observation. Only the answer returns to this
+            tab.
+          </p>
+          <div class="route">
+            <span>Browser</span> → WebRTC → <span>Python</span> → localhost → <span>Vision model</span>
+          </div>
+          <h3>1. Install the Python peer</h3>
+          <p>On the machine that runs the model, use Python 3.11 or newer in a virtual environment.</p>
+          <pre>
+python -m pip install "https://github.com/ooblex/ooblex/archive/refs/heads/master.zip"
+ooblex-vision --help</pre
+          >
+          <h3>2. Start your inference server</h3>
+          <p>
+            Use a vision-capable server that accepts JPEG data URLs at
+            <code>/v1/chat/completions</code> without a key on <code>127.0.0.1</code>. Keep the port on
+            loopback. On supported Intel hardware, follow the
+            <a href="https://github.com/steveseguin/b70-optimization-lab#60-second-quickstart"
+              >Arcane setup guide</a
+            >. With the b70 CLI installed, an example is
+          </p>
+          <pre>
+b70 pull qwen3.5-4b --vision
+b70 serve qwen3.5-4b --port 8001</pre
+          >
+          <p>
+            Check that the server has vision support and the matching projector. Other compatible servers
+            can use their own model ID and port.
+          </p>
+          <h3>3. Pair the browser</h3>
+          <p>
+            In the <a href="./">playground</a>, choose a video source, open
+            <strong>Vision model</strong> and enter the ID and port. Choose
+            <strong>Start video for model</strong>. Copy the generated command to a second terminal on the
+            model machine. To change the question, append
+          </p>
+          <pre>--prompt "Name the tool on the work mat. If none is visible say clear." --interval 3</pre>
+          <p>
+            Each request contains one image, scaled to at most 640 pixels on its long side. The default
+            interval is two seconds with one request in flight. The model has no memory of previous frames.
+            Its replies can be wrong and should be treated as suggestions. They appear locally below the
+            controls and in the model panel. The OBS output does not include them.
+          </p>
+          <p>
+            Press Ctrl+C on the model machine and disconnect the peer in the browser when finished. Do not
+            share the command publicly. It contains both stream IDs.
+          </p>
+        </section>
+        <section id="python">
+          <h2>Write the processor<span>.</span></h2>
+          <p>
+            Install Ooblex as above. Run <code>ooblex</code> to print private camera and viewer links. For a
+            custom effect, save this as <code>processor.py</code> and replace the example IDs with unique
+            values.
+          </p>
+          <pre>
+from ooblex import VideoProcessor
+
+def invert(frame):
+    return 255 - frame
+
+VideoProcessor("my_camera", "my_output", invert).run()</pre
+          >
+          <p>
+            Run <code>python processor.py</code>. Publish to
+            <code>https://vdo.ninja/?push=my_camera</code> and open
+            <code>https://vdo.ninja/?view=my_output</code> in OBS. Processing starts on viewer demand.
+          </p>
+          <p>
+            The input is a uint8 NumPy array in BGR channel order. Return an image, or return
+            <code>None</code> to drop a frame. Set <code>data_only=True</code> to return a JSON dictionary
+            instead of video. The Python path processes video only. See the
+            <a href="https://github.com/ooblex/ooblex#write-a-processor">Python guide</a> for passwords,
+            threading and GPU setup.
+          </p>
+        </section>
+        <section id="presets">
+          <h2>Deploy by sharing a link<span>.</span></h2>
+          <p>
+            A preset needs no hosting of your own. Set up effects in the playground, scroll to
+            <strong>Build</strong> and copy the preset. Try
+            <a href="./?effect=frame&amp;voice=voice&amp;gain=-3">auto-framing for a presenter</a> or
+            <a href="./?effect=edges&amp;voice=radio&amp;gain=0">a high-contrast inspection feed</a>.
+          </p>
+          <pre>https://ooblex.com/?effect=frame&amp;voice=voice&amp;gain=-3</pre>
+          <p>
+            <code>effect</code> accepts mesh, frame, night, edges or original. <code>voice</code> accepts
+            voice, raw or radio. <code>gain</code> sets output gain from −24 to +12 dB. Presets never start
+            a camera, microphone, remote connection or broadcast.
+          </p>
+        </section>
+        <section id="agents">
+          <h2>Build with an agent<span>.</span></h2>
+          <p>
+            Give a coding assistant <a href="llms.txt">the integration instructions</a> and a concrete
+            behavior. For example, ask it to dim a lower third when the presenter leaves the frame and
+            restore it when they return. Add a short delay so a blink or a single missed frame has no
+            visible effect.
+          </p>
+          <p>In your own copy of the page, subscribe to local events without publishing any video.</p>
+          <pre>
+window.addEventListener("ooblex:frame", ({ detail }) =&gt; {
+  const present = detail.tracking === "live" &amp;&amp; detail.landmarks &gt; 0;
+  document.body.classList.toggle("on-camera", present);
+});</pre
+          >
+          <p>
+            For another device, start from <a href="monitor.html">the monitor</a> or its
+            <a href="https://github.com/ooblex/ooblex/blob/master/docs/monitor.html">source code</a>. The
+            publisher sends the same frame data on the SDK's <code>dataReceived</code> channel up to four
+            times a second. Use the <a href="https://sdk.vdo.ninja/">VDO.Ninja SDK</a> for remote media and
+            data.
+          </p>
+          <p>
+            To customize the full experience, serve the repository's <code>docs/</code> directory locally,
+            then deploy the files to static HTTPS hosting. No build step is required. Remove the original
+            CNAME when deploying a copy on your own domain.
+          </p>
+          <pre>python -m http.server 8000 --bind 127.0.0.1 --directory docs</pre>
+        </section>
+        <section id="privacy">
+          <h2>Privacy &amp; troubleshooting<span>.</span></h2>
+          <p>
+            Local effects run in your browser. The page, sample and model files load from this site. Phone
+            pairing, remote inputs and publishing connect to VDO.Ninja signaling. WebRTC may use a TURN
+            relay if peers cannot connect directly. Remote viewers receive the shared media and frame
+            events. Anyone with the relevant ID could connect. Treat links, commands and QR codes as
+            private.
+          </p>
+          <p>
+            The optional vision stream is separate from OBS. It sends the source image before effects to the
+            Python peer, even when the preview shows a crop. Check your inference server's logging and
+            retention settings.
+          </p>
+          <details>
+            <summary>Camera or mic is blocked</summary>
+            <p>
+              Use HTTPS or localhost. Allow the device in the browser's site settings and close other apps
+              using it. On mobile, open the page in the main browser.
+            </p>
+          </details>
+          <details>
+            <summary>Tracking does not start</summary>
+            <p>
+              Use a current browser with WebAssembly, workers and WebGL 2 enabled. Let the model finish
+              downloading. On a slow device try Original or Edges. Improve lighting and bring one face into
+              view.
+            </p>
+          </details>
+          <details>
+            <summary>The remote picture freezes</summary>
+            <p>
+              Keep the publisher tab visible and the phone awake. Background tabs can throttle camera and
+              canvas updates. Reconnect from Video source if the sending device changes networks. Check that
+              both sides use the same stream ID and password.
+            </p>
+          </details>
+          <details>
+            <summary>The model is silent</summary>
+            <p>
+              Start playback. Check the Python console and verify the model ID, port, vision capability and
+              JPEG support. The sample peer retries a failed model request after at least five seconds.
+              Reconnecting creates new IDs, so copy the new command.
+            </p>
+          </details>
+        </section>
+        <section id="credits">
+          <h2>Credits &amp; licenses<span>.</span></h2>
+          <p>
+            Steve Seguin created Ooblex in 2018. The
+            <a href="https://github.com/ooblex/ooblex">Ooblex code</a> uses Apache 2.0. The
+            <a href="https://github.com/ooblex/ooblex/tree/8583e6ca7b995208332b488e448586f20be65fed"
+              >classic</a
+            >
+            and
+            <a href="https://github.com/ooblex/ooblex/tree/a63d718e52a0a3ddb9df6c6c821a9a86ac9d9f50"
+              >expanded</a
+            >
+            versions preserve earlier work.
+          </p>
+          <p>
+            The sample is an edited excerpt from
+            <a href="https://www.pexels.com/video/expressive-young-woman-looking-at-camera-6229481/"
+              >cottonbro studio on Pexels</a
+            >, used under the <a href="https://www.pexels.com/license/">Pexels license</a>. The footage is
+            separate from the open-source code.
+          </p>
+          <p>
+            Face tracking uses Google's
+            <a href="https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker"
+              >MediaPipe Face Landmarker</a
+            >. Connections use the <a href="https://github.com/steveseguin/ninjasdk">VDO.Ninja SDK</a>. See
+            <a href="credits.txt">the third-party notices</a> for source links and license information.
+          </p>
+        </section>
+      </article>
+    </main>
+    <footer class="wrap">
+      <span>Ooblex · Steve Seguin</span><a href="./">Playground</a><a href="llms.txt">llms.txt</a
+      ><a href="https://github.com/ooblex/ooblex">GitHub</a>
+    </footer>
+  </body>
+</html>

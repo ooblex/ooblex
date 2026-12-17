@@ -1,0 +1,156 @@
+<!doctype html>
+<!-- A standalone receiver. Replace the SDK script path with a pinned SDK URL if you move this file. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Stream monitor — Ooblex</title>
+    <link rel="icon" href="assets/mark.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <style>
+      main {
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 5vh 5vw;
+      }
+      main .brand {
+        width: max-content;
+        margin-bottom: 32px;
+      }
+      .screen {
+        border: 1px solid #333;
+      }
+      .screen video {
+        width: 100%;
+        height: 100%;
+      }
+      .screen:after {
+        display: none;
+      }
+      .readings {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(142px, 1fr));
+        gap: 16px;
+        margin: 24px 0;
+      }
+      output {
+        color: var(--bright);
+        display: block;
+        font: 16px var(--mono);
+        margin-top: 6px;
+      }
+      .row {
+        margin: 18px 0;
+      }
+      #state {
+        margin-block: 14px;
+      }
+    </style>
+    <script src="vendor/vdoninja-sdk.min.js"></script>
+  </head>
+  <body>
+    <main>
+      <a href="./" class="brand"
+        ><img src="assets/mark.svg" alt="" /><img src="assets/logo.png" alt="Ooblex"
+      /></a>
+      <h2>Stream monitor</h2>
+      <p id="state" role="status">Connect to an Ooblex output to see its video and data.</p>
+      <form class="row" id="connect">
+        <input
+          id="stream"
+          aria-label="VDO.Ninja stream ID"
+          placeholder="Output stream ID"
+          required
+          pattern="[a-zA-Z0-9_]{1,64}"
+        />
+        <button class="primary">Connect</button>
+      </form>
+      <div class="screen"><video playsinline autoplay controls muted></video></div>
+      <div class="readings">
+        <div>Effect<output id="effect">—</output></div>
+        <div>Face tracking<output id="face">—</output></div>
+        <div>Source FPS<output id="fps">—</output></div>
+        <div>Audio level<output id="audio">—</output></div>
+      </div>
+      <button id="stop" hidden>Disconnect</button>
+      <p>Video starts muted. Frame events update at most four times per second.</p>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const player = document.querySelector("video");
+      let peer, expire;
+      const preset = location.hash.slice(1);
+      if (/^[a-zA-Z0-9_]{1,64}$/.test(preset)) $("stream").value = preset;
+      function clear() {
+        for (const id of ["effect", "face", "fps", "audio"]) $(id).textContent = "—";
+      }
+      function onFrame(data) {
+        if (data?.type !== "ooblex.frame" || data.version !== 1) return;
+        $("effect").textContent = String(data.effect).slice(0, 16);
+        $("fps").textContent = Number(data.fps) || "—";
+        $("audio").textContent = Math.round(100 * data.audioLevel) + "%";
+        $("face").textContent =
+          data.tracking === "sample"
+            ? "Recorded mesh"
+            : data.tracking === "unavailable"
+              ? "Unavailable"
+              : data.landmarks > 0
+                ? "Detected"
+                : ["mesh", "frame"].includes(data.effect)
+                  ? "No face"
+                  : "Off";
+        clearTimeout(expire);
+        expire = setTimeout(clear, 2500);
+      }
+      function disconnect() {
+        const old = peer;
+        peer = null;
+        old?.disconnect();
+        player.srcObject = null;
+        clearTimeout(expire);
+        clear();
+        $("state").textContent = "Disconnected.";
+        $("stop").hidden = true;
+        $("connect").hidden = false;
+      }
+      $("stop").onclick = disconnect;
+      window.addEventListener("pagehide", disconnect);
+      $("connect").onsubmit = async (event) => {
+        event.preventDefault();
+        const streamID = $("stream").value;
+        const sdk = (peer = new VDONinjaSDK({ salt: "vdo.ninja" }));
+        const stream = new MediaStream();
+        player.srcObject = stream;
+        $("state").textContent = "Waiting for the publisher…";
+        $("connect").hidden = true;
+        $("stop").hidden = false;
+        sdk.addEventListener("track", ({ detail: { track } }) => {
+          if (peer !== sdk) return;
+          for (const t of stream.getTracks()) if (t.kind === track.kind) stream.removeTrack(t);
+          stream.addTrack(track);
+          if (track.kind === "video") $("state").textContent = "Connected";
+        });
+        sdk.addEventListener("dataReceived", (event) => {
+          if (peer === sdk) onFrame(event.detail.data);
+        });
+        sdk.addEventListener("peerDisconnected", () => {
+          if (peer === sdk) disconnect();
+        });
+        sdk.addEventListener("reconnectFailed", () => {
+          if (peer === sdk) disconnect();
+        });
+        try {
+          await sdk.connect();
+          if (peer !== sdk) return sdk.disconnect();
+          await sdk.view(streamID, { audio: true, video: true, downloads: false });
+        } catch (error) {
+          if (peer === sdk) {
+            disconnect();
+            $("state").textContent = error.message;
+          }
+        }
+      };
+    </script>
+  </body>
+</html>

@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ooblex — Real-time AI for video and audio</title>
+    <meta
+      name="description"
+      content="Run face tracking, auto-framing and voice processing in your browser. Bring a phone camera, send to OBS, or connect a vision model on your own GPU over WebRTC."
+    />
+    <meta name="theme-color" content="#0c0d0e" />
+    <meta name="referrer" content="no-referrer" />
+    <meta property="og:image" content="https://ooblex.com/assets/preview.jpg" />
+    <meta property="og:title" content="Ooblex — Real-time AI for video and audio" />
+    <meta
+      property="og:description"
+      content="Open source media processing, from a browser tab to your own GPU."
+    />
+    <link rel="icon" href="assets/mark.svg" />
+    <link rel="preload" href="assets/manrope.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+    <script src="vendor/vdoninja-sdk.min.js" defer></script>
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav class="wrap">
+        <a class="brand" aria-label="Ooblex home" href="./"
+          ><img src="assets/mark.svg" alt="" /><img src="assets/logo.png" alt="ooblex"
+        /></a>
+        <div class="navlinks">
+          <a href="#playground" class="current">Playground</a>
+          <a href="#build">Build</a>
+          <a href="guide.html">Docs</a>
+        </div>
+        <a class="github" href="https://github.com/ooblex/ooblex"
+          ><i data-icon="github"></i>GitHub<i data-icon="arrow-up-right"></i
+        ></a>
+      </nav>
+    </header>
+    <main>
+      <section id="playground">
+        <canvas id="wave" aria-hidden="true"></canvas>
+        <div class="wrap">
+          <div class="hero">
+            <div class="intro">
+              <div class="kicker"><i data-icon="audio-lines"></i> Open source &nbsp; / &nbsp; WebRTC</div>
+              <h1>Real-time AI for<br />video &amp; audio<span>.</span></h1>
+              <p>
+                Turn your browser into a live media processor. Track a face, clean up a mic, or connect a
+                vision model on your own GPU.
+              </p>
+              <div class="actions">
+                <button class="primary" id="camera"><i data-icon="video"></i>Use camera</button>
+                <button data-open="phone"><i data-icon="smartphone"></i>Connect phone</button>
+              </div>
+              <div class="note">No account, API key, or server setup.</div>
+            </div>
+            <div class="studio" id="studio">
+              <div class="screen" id="screen">
+                <video
+                  id="input"
+                  src="assets/studio.mp4"
+                  poster="assets/studio.jpg"
+                  autoplay
+                  muted
+                  playsinline
+                  loop
+                ></video>
+                <canvas
+                  id="preview"
+                  width="1280"
+                  height="720"
+                  aria-label="Processed video preview"
+                ></canvas>
+                <div class="osd">
+                  <button id="sourceTag" aria-label="Change video source" data-open="sources">
+                    <b></b><span>Sample clip</span><i data-icon="chevron-down"></i>
+                  </button>
+                  <div
+                    id="stats"
+                    title="Rendered frames per second and processing time, excluding network latency"
+                  >
+                    Initializing
+                  </div>
+                </div>
+                <span id="status" role="status" hidden></span>
+                <div class="transport">
+                  <button id="play" aria-label="Pause video"><i data-icon="pause"></i></button>
+                  <span id="clock">0:00</span>
+                  <input
+                    id="seek"
+                    aria-label="Seek video"
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.001"
+                    value="0"
+                  />
+                  <span id="duration"></span>
+                  <button id="full" aria-label="Toggle fullscreen"><i data-icon="maximize"></i></button>
+                </div>
+              </div>
+              <div class="filters" role="group" aria-label="Video effect">
+                <button data-effect="mesh" aria-pressed="true">
+                  <i data-icon="scan-face"></i>Face mesh
+                </button>
+                <button data-effect="frame" aria-pressed="false">
+                  <i data-icon="focus"></i>Auto frame
+                </button>
+                <button data-effect="night" aria-pressed="false"><i data-icon="moon"></i>Low light</button>
+                <button data-effect="edges" aria-pressed="false"><i data-icon="scan-line"></i>Edges</button>
+                <button data-effect="original" aria-pressed="false">
+                  <i data-icon="image"></i>Original
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="patch">
+            <button data-open="sources">
+              <i data-icon="video"></i><span>Video source<small id="sourceLabel">Sample clip</small></span
+              ><i data-icon="chevron-down"></i>
+            </button>
+            <button data-open="sound">
+              <i data-icon="audio-lines"></i><span>Audio<small id="soundLabel">Add microphone</small></span
+              ><i data-icon="chevron-down"></i>
+            </button>
+            <button data-open="vision">
+              <i data-icon="cpu"></i
+              ><span>Vision model<small id="visionLabel">Connect local AI</small></span
+              ><i data-icon="chevron-right"></i>
+            </button>
+            <button data-open="send">
+              <i data-icon="monitor-up"></i
+              ><span>Output<small id="sendLabel">Send to OBS or browser</small></span
+              ><i data-icon="chevron-right"></i>
+            </button>
+          </div>
+          <div class="session" hidden>
+            <div id="response" aria-live="polite"></div>
+            <button class="stop" id="reset"><i data-icon="square"></i>Stop session</button>
+          </div>
+          <noscript
+            >This playground requires JavaScript. <a href="guide.html">Read the guide</a> to use
+            Python.</noscript
+          >
+        </div>
+      </section>
+      <section class="wrap build" id="build">
+        <div>
+          <div class="kicker">Developer tools</div>
+          <h2>Build your own<span>.</span></h2>
+          <p>
+            Start with a link, give your coding agent a working example, or write the processor in Python.
+          </p>
+          <div class="choices" role="group" aria-label="Choose a starting point">
+            <button data-recipe="link" aria-pressed="true">
+              <i data-icon="link"></i>Share this setup<i data-icon="arrow-right"></i>
+            </button>
+            <button data-recipe="agent" aria-pressed="false">
+              <i data-icon="bot"></i>Build with an AI agent<i data-icon="arrow-right"></i>
+            </button>
+            <button data-recipe="python" aria-pressed="false">
+              <i data-icon="terminal"></i>Run a Python processor<i data-icon="arrow-right"></i>
+            </button>
+          </div>
+        </div>
+        <div class="code">
+          <div class="codebar">
+            <span id="language">Preset URL</span
+            ><button id="copyRecipe"><i data-icon="copy"></i>Copy</button>
+          </div>
+          <pre id="snippet"></pre>
+          <p id="tip"></p>
+          <a id="learn" href="guide.html">Read the guide <i data-icon="arrow-right"></i></a>
+        </div>
+      </section>
+      <section class="wrap family">
+        <h2>One stream, many devices<span>.</span></h2>
+        <div>
+          <a href="https://vdo.ninja/"
+            ><strong>VDO.Ninja <i data-icon="arrow-up-right"></i></strong>Bring in a remote camera or share
+            your processed feed with a viewer.</a
+          >
+          <a href="https://sdk.vdo.ninja/"
+            ><strong>VDO.Ninja SDK <i data-icon="arrow-up-right"></i></strong>Pass live media and model
+            results between browsers and Python over WebRTC.</a
+          >
+          <a href="https://github.com/steveseguin/raspberry_ninja"
+            ><strong>Raspberry Ninja <i data-icon="arrow-up-right"></i></strong>Turn a Raspberry Pi or a
+            Linux camera into an input for your processor.</a
+          >
+          <a href="https://github.com/steveseguin/b70-optimization-lab"
+            ><strong>Arcane <i data-icon="arrow-up-right"></i></strong>Run a vision model on your own Intel
+            GPU and send observations back to this tab.</a
+          >
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <span>Ooblex · Started in 2018 by Steve Seguin</span
+      ><a href="guide.html#credits">Credits &amp; licenses</a><a href="llms.txt">llms.txt</a
+      ><a href="https://github.com/ooblex/ooblex">GitHub</a>
+    </footer>
+    <div role="status" id="toast" hidden></div>
+    <dialog id="panel">
+      <div class="panelhead">
+        <h2 id="title"></h2>
+        <button id="close" aria-label="Close"><i data-icon="x"></i></button>
+      </div>
+      <section id="sources" data-title="Video source">
+        <button id="sample"><i data-icon="play"></i>Sample clip</button>
+        <button id="webcam"><i data-icon="video"></i>Use camera</button>
+        <button data-open="phone"><i data-icon="smartphone"></i>Connect phone</button>
+        <button id="browse"><i data-icon="file-video"></i>Open a video file</button>
+        <input type="file" id="file" accept="video/*" hidden />
+        <form id="feed">
+          <label for="stream">Or enter a VDO.Ninja stream ID</label>
+          <div class="row">
+            <input
+              id="stream"
+              required
+              pattern="[a-zA-Z0-9_]{1,64}"
+              maxlength="64"
+              placeholder="Stream ID"
+            /><button class="primary">Connect</button>
+          </div>
+        </form>
+        <p>
+          Remote streams use the default VDO.Ninja password and can include audio. Changing the video source
+          stops outgoing streams and audio.
+        </p>
+      </section>
+      <section id="phone" data-title="Connect your phone">
+        <p>
+          Scan this code, then start sharing your camera on VDO.Ninja. Phone audio is muted here until
+          enabled. Keep this link private. Anyone with the stream ID can watch.
+        </p>
+        <div id="qr"></div>
+        <div class="row">
+          <input aria-label="Camera link" readonly id="join" /><button data-copy="join">Copy</button>
+        </div>
+        <p id="waiting" role="status">Waiting for camera…</p>
+        <button id="cancelPhone">Cancel connection</button>
+      </section>
+      <section id="sound" data-title="Audio processing">
+        <p>
+          Use your microphone or the audio from a file or remote stream. Voice mode cuts low rumble and
+          compresses loud peaks.
+        </p>
+        <div class="row">
+          <button id="mic"><i data-icon="mic"></i>Use mic</button
+          ><button id="embedded">Use source audio</button>
+        </div>
+        <label for="voice">Processing</label>
+        <select id="voice">
+          <option value="voice">Voice clarity</option>
+          <option value="raw">Original</option>
+          <option value="radio">Radio</option>
+        </select>
+        <label for="gain">Output gain <span id="db">0 dB</span></label>
+        <input id="gain" type="range" min="-24" max="12" value="0" step="1" />
+        <meter id="meter" min="0" max="1" value="0" aria-label="Audio level"></meter>
+        <label class="listen"><input type="checkbox" id="monitor" />Listen here (use headphones)</label>
+        <p id="soundState">Audio is off. Start audio before sending to OBS.</p>
+        <button id="silence">Turn audio off</button>
+      </section>
+      <section id="send" data-title="Send your output">
+        <p>
+          Share processed video, enabled audio and frame events (effect, face point count, frame rate and
+          audio level) over VDO.Ninja. Keep this tab visible. Browsers may slow or freeze video in a
+          background tab.
+        </p>
+        <p id="sendState"></p>
+        <button id="publish" class="primary">Start sharing</button>
+        <div id="shared" hidden>
+          <label for="viewer">Viewer link · OBS Browser Source</label>
+          <div class="row"><input id="viewer" readonly /><button data-copy="viewer">Copy</button></div>
+          <p>Anyone with this link can watch. Share it privately.</p>
+          <a id="watch" target="_blank" rel="noreferrer">Open VDO.Ninja viewer ↗</a
+          ><a id="metrics" target="_blank" rel="noreferrer">Open video + data monitor ↗</a>
+          <button id="endShare" class="stop">Stop sharing</button>
+        </div>
+      </section>
+      <section id="vision" data-title="Connect a vision model">
+        <p>
+          Send a separate, unfiltered video feed without audio to a Python peer. It samples frames for a
+          local vision model and returns text over WebRTC.
+        </p>
+        <p>
+          On your model machine,
+          <a href="guide.html#model" target="_blank" rel="noreferrer">install Ooblex</a> and start an
+          OpenAI-compatible vision server. Arcane defaults are shown.
+        </p>
+        <label for="task">What should the model do?</label>
+        <select id="task">
+          <option value="describe">Describe the scene</option>
+          <option value="read">Read visible text</option>
+          <option value="coach">Coach my camera setup</option>
+          <option value="objects">List objects in view</option>
+        </select>
+        <label for="model">Model ID</label><input id="model" value="qwen3.5-4b" maxlength="100" />
+        <label for="port">Local port</label
+        ><input id="port" type="number" min="1" max="65535" value="8001" />
+        <p>
+          Keep the generated command private. It contains the IDs needed to watch this feed and receive
+          results.
+        </p>
+        <button class="primary" id="connectModel">Start video for model</button>
+        <div id="modelLive" hidden>
+          <label for="command">Run on the inference machine</label>
+          <textarea id="command" readonly rows="4"></textarea>
+          <div class="row">
+            <button data-copy="command">Copy command</button
+            ><button class="stop" id="endModel">Disconnect</button>
+          </div>
+          <p id="modelState" role="status"></p>
+        </div>
+      </section>
+      <p role="alert" id="problem" hidden></p>
+    </dialog>
+  </body>
+</html>
