@@ -1,278 +1,66 @@
-# Ooblex - Real-Time AI Video Processing
+# Ooblex
 
-[![CI/CD](https://github.com/ooblex/ooblex/workflows/Ooblex%20CI%2FCD/badge.svg)](https://github.com/ooblex/ooblex/actions)
-[![Security](https://img.shields.io/badge/security-patched-success.svg)](SECURITY_FIXES.md)
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+Run a Python function on a live video stream. Send video from a phone, a browser or [Raspberry Ninja](https://github.com/steveseguin/raspberry_ninja). Run Ooblex on your laptop or a remote GPU machine. Open the processed stream in OBS or another browser.
 
-Process live video streams with AI models in real-time. 200-400ms latency via WebRTC.
+## Quick start
 
-**Pipeline:** Browser → WebRTC → AI Processing → Browser
+From this checkout with Python 3.11 or newer, run
 
----
-
-## Architecture
-
-![Ooblex Architecture](docs/images/diagram.png)
-
-**Core Components:**
-- **WebRTC** - Browser video I/O (low latency, NAT traversal)
-- **Redis** - Frame queue (in-memory, fast)
-- **RabbitMQ** - Task distribution to workers
-- **ML Workers** - Run AI models (TensorFlow, PyTorch, ONNX, OpenCV)
-
-**Scaling:** Add more workers = more throughput (horizontal scaling)
-
-**Latency:** 200-400ms end-to-end
-
----
-
-## Quick Start
-
-### Option 1: Docker (Recommended)
-
-```bash
-git clone https://github.com/ooblex/ooblex.git
-cd ooblex
-
-# Start infrastructure + workers (no AI models needed)
-docker compose -f docker-compose.simple.yml up
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+ooblex
 ```
 
-Open http://localhost:8800
+1. Open the **Camera** link on the device sending video. Start sharing the camera.
+2. Open the **Viewer** link in a browser or paste it into an OBS Browser Source.
+3. Hold up something with text. The default effect flips the picture horizontally.
+4. Press Ctrl+C in the terminal to stop.
 
-### Option 2: Local Development
+Both links get random stream IDs. Keep them private. To use a custom password, set `OOBLEX_PASSWORD` before starting Ooblex. The links will prompt for it. The machine running Ooblex receives and decodes the video. This version processes video only.
 
-```bash
-# Start services
-docker compose up -d redis rabbitmq
+Already publishing from Raspberry Ninja or VDO.Ninja? Use its stream ID as the input and choose a different output ID. Replace the example names below with your own.
 
-# Run worker with OpenCV effects (no model downloads)
-python3 code/brain_simple.py &
-
-# Run demo/validation
-python3 demo.py
+```sh
+ooblex --view camera1 --push camera1_processed
 ```
 
----
+The output is available at `https://vdo.ninja/?view=camera1_processed`. Add `&password` if you set one. Start with 640×360 and VP8 or H.264. The [Python Ninja SDK](https://github.com/steveseguin/ninjasdk/tree/main/python) uses aiortc for media. Each viewer adds a video encoder and an outbound stream.
 
-## Built-In Effects (No Models Required)
+## Write a processor
 
-Works immediately with `brain_simple.py` - no downloads needed:
+```python
+from ooblex import VideoProcessor
 
-| Effect | FPS (CPU) | Description |
-|--------|-----------|-------------|
-| Face Detection | ~50 | OpenCV Haar cascades |
-| Pixelate Faces | ~40 | Privacy filter |
-| Cartoon | ~30 | Bilateral filter + edges |
-| Background Blur | ~60 | Gaussian blur |
-| Edge Detection | ~80 | Canny edges |
-| Grayscale | ~100 | B&W conversion |
-| Mirror, Invert, Sepia, Denoise | 25-120 | Basic transforms |
+def process(frame):
+    return 255 - frame
 
-All run on **CPU** - no GPU required.
-
----
-
-## Add Your Own AI Models
-
-See [models/README.md](models/README.md) for how to integrate:
-
-**Supported Frameworks:**
-- TensorFlow / TensorFlow Lite
-- PyTorch / TorchScript
-- ONNX Runtime (recommended)
-- OpenVINO (Intel CPUs)
-- TensorRT (NVIDIA GPUs)
-- MediaPipe
-
-**Note:** Original 2020 face swap models are no longer available (too large for GitHub). Use `brain_simple.py` for zero-friction demo or add your own models.
-
----
-
-## Core Files
-
-| File | Purpose | Lines |
-|------|---------|-------|
-| `code/api.py` | WebSocket gateway | 120 |
-| `code/brain_simple.py` | OpenCV effects worker | 400 |
-| `code/decoder.py` | Video decoder | ~200 |
-| `code/mjpeg.py` | MJPEG streaming | ~150 |
-| `code/webrtc.py` | WebRTC gateway | ~180 |
-
-**Infrastructure:**
-- Redis 7.x - Frame queue
-- RabbitMQ 3.x - Task distribution
-- Docker Compose - Deployment
-
----
-
-## Testing
-
-```bash
-# Validation
-python3 demo.py --quick
-
-# Full test suite (220+ tests)
-pytest tests/unit -v
-pytest tests/integration -v  # requires Redis + RabbitMQ
-pytest tests/e2e -v
-pytest tests/benchmarks -v
-
-# CI/CD runs on every push
-# - Linting (flake8, black, isort)
-# - Unit + integration tests
-# - Docker builds
-# - Security scanning
+VideoProcessor(source="camera1", output="negative", process=process).run()
 ```
 
----
+[Run this example](examples/negative.py) with `python examples/negative.py INPUT_ID OUTPUT_ID`. Replace the subtraction with your own code. Load expensive models once. Pass a custom password to the Python API with `password=...`. Inside an async program, use `await processor.serve()`.
 
-## Production Deployment
+- Your function receives a NumPy array of BGR pixels, shape `(height, width, 3)`, type `uint8`. This matches OpenCV and Raspberry Ninja's framebuffer examples.
+- Return a BGR image or `None` to drop a frame. Ooblex never substitutes the original on a dropped frame or a processing error.
+- Processing starts when a viewer connects. One worker thread runs your function once per selected frame, shared by all viewers. While it is busy, each incoming frame replaces the previous waiting frame.
+- For detections or measurements, use `data_only=True` and return a small JSON-compatible dictionary. The output sends SDK `dataReceived` events over WebRTC without encoding video. See [brightness.py](examples/brightness.py).
 
-See [DEPLOYMENT.md](DEPLOYMENT.md) for complete guide:
+## Try low-light enhancement
 
-- AWS, GCP, Azure deployment
-- Kubernetes with auto-scaling
-- SSL/TLS setup (Let's Encrypt)
-- Monitoring (Prometheus + Grafana)
-- Security hardening checklist
-
-**Quick production start:**
-```bash
-cp .env.example .env
-# Edit .env - change all passwords
-sudo certbot certonly --standalone -d yourdomain.com
-docker-compose up -d
+```sh
+python -m pip install '.[gpu]'
+ooblex --effect night
 ```
 
----
+Point the camera into a dim room. The [shader](ooblex/night.py) smooths noise across similar pixels and successive frames, then lifts shadows. Motion reduces the contribution from older frames. It needs OpenGL 3.3 and uses EGL on Linux. Check the renderer printed when the viewer connects. A software renderer such as llvmpipe will use the CPU. Video decoding and encoding still use the CPU.
 
-## Security
+## Local development
 
-**All critical vulnerabilities patched** (November 2024)
+The default configuration uses VDO.Ninja signaling and the SDK's STUN/TURN defaults. For a local SDK setup, run `python -m vdoninja.signalserver --host 127.0.0.1` and point all SDK peers at `ws://127.0.0.1:8080`. Use `ooblex --host ws://127.0.0.1:8080 --lan --view camera1 --push result`. The `--lan` option disables STUN and TURN on Ooblex. Raspberry Ninja's custom `--server` mode expects a different signaling protocol from this test server.
 
-✅ Fixed 4 CVEs:
-- CVE-2024-33663 (python-jose) - **CRITICAL** CVSS 9.3
-- CVE-2024-33664 (python-jose) - **HIGH** CVSS 5.3
-- CVE-2024-12797 (cryptography) - **HIGH**
-- CVE-2025-53643 (aiohttp) - **LOW** CVSS 3.7
+Run the tests with `python -m unittest discover -s tests -v`. They send synthetic video over local WebRTC connections and check the decoded result. Set `OOBLEX_TEST_GL=1` to include the optional OpenGL test.
 
-See [SECURITY_FIXES.md](SECURITY_FIXES.md) for details.
+## History
 
-**Report vulnerabilities:** Use GitHub Security Advisories (not public issues)
-
----
-
-## Performance
-
-**Benchmarks** (RTX 3080, 16GB RAM):
-
-| Effect | Resolution | Latency | FPS |
-|--------|-----------|---------|-----|
-| Face Detection | 640x480 | 180ms | 30 |
-| Background Blur | 1280x720 | 120ms | 45 |
-| Style Transfer | 640x480 | 350ms | 15 |
-
-**Scaling:**
-- 1 worker: ~15-30 FPS
-- 5 workers: ~60-120 FPS
-- 10 workers: ~150-250 FPS
-
----
-
-## Contributing
-
-```bash
-git clone https://github.com/ooblex/ooblex.git
-cd ooblex
-pip install -r requirements.txt
-pre-commit install
-
-# Run tests
-pytest -v
-
-# Format code
-black .
-isort .
-```
-
-**Guidelines:**
-- All PRs must pass CI/CD
-- Add tests for new features
-- No unnecessary dependencies
-- See [CONTRIBUTING.md](CONTRIBUTING.md)
-
----
-
-## Documentation
-
-- [QUICKSTART.md](QUICKSTART.md) - 5-minute setup
-- [DEPLOYMENT.md](DEPLOYMENT.md) - Production deployment
-- [SECURITY_FIXES.md](SECURITY_FIXES.md) - Security updates
-- [CONTRIBUTING.md](CONTRIBUTING.md) - Developer guide
-- [SUGGESTIONS.md](SUGGESTIONS.md) - Roadmap
-- [CLEANUP_REPORT.md](CLEANUP_REPORT.md) - What was removed
-
-**Website docs:** [docs/](docs/)
-- [docs/api.md](docs/api.md) - API documentation
-- [docs/models.md](docs/models.md) - ML model guide
-- [docs/webrtc.md](docs/webrtc.md) - WebRTC details
-
----
-
-## Configuration
-
-```bash
-# Core services
-REDIS_URL=redis://localhost:6379
-RABBITMQ_URL=amqp://guest:guest@localhost:5672
-
-# WebRTC
-WEBRTC_STUN_SERVERS=stun:stun.l.google.com:19302
-
-# ML workers
-MODEL_PATH=/models
-CUDA_VISIBLE_DEVICES=0
-ML_WORKER_REPLICAS=2
-
-# API
-API_PORT=8800
-LOG_LEVEL=info
-```
-
-Copy `.env.example` to `.env` and edit as needed.
-
----
-
-## Troubleshooting
-
-**High latency (>500ms):**
-- Add more workers: `docker compose up -d --scale ml-worker=5`
-- Use GPU instead of CPU
-- Reduce video resolution
-
-**Workers not processing:**
-```bash
-docker compose logs rabbitmq
-docker compose logs ml-worker
-```
-
-**WebRTC not connecting:**
-- Check ports 8000-8010 UDP are open
-- Verify STUN/TURN configuration
-
----
-
-## License
-
-Apache License 2.0 - see [LICENSE](LICENSE)
-
-**Original Author:** Steve Seguin (2018-2020)
-
----
-
-## Support
-
-- [GitHub Issues](https://github.com/ooblex/ooblex/issues)
-- [GitHub Discussions](https://github.com/ooblex/ooblex/discussions)
+Steve Seguin started Ooblex in 2018. Git tags `classic` and `expanded` preserve the [original pipeline](https://github.com/ooblex/ooblex/tree/8583e6c) and the [later services](https://github.com/ooblex/ooblex/tree/a63d718). Ooblex is [Apache-2.0 licensed](LICENSE).

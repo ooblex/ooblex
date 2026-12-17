@@ -1,4 +1,0 @@
-redis==5.2.1
-aio-pika==9.5.4
-opencv-python==4.10.0.84
-numpy==1.26.4
